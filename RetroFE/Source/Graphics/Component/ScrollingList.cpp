@@ -366,6 +366,7 @@ void ScrollingList::allocateSpritePoints() {
     for (size_t i = 0; i < scrollPointsSize; ++i) {
         const size_t index = loopIncrement(itemIndex_, i, itemsSize);
 
+        if (!slotShown(i)) { deallocateTexture(i); continue; }
         allocateTexture(i, index);
         if (Component* c = components_[i]) {
             c->allocateGraphicsMemory();
@@ -414,12 +415,41 @@ void ScrollingList::reallocateSpritePoints() {
     for (size_t i = 0; i < scrollPointsSize; ++i) {
         size_t index = loopIncrement(itemIndex_, i, itemsSize);
 
+        if (!slotShown(i)) { deallocateTexture(i); continue; }
         // allocateTexture will now call VideoPool::acquireVideo, which 
         // will find an empty pool and create brand-new instances.
         allocateTexture(i, index);
 
         Component* c = components_[i];
         if (c) {
+            c->allocateGraphicsMemory();
+            ViewInfo* view = (*scrollPoints_)[i];
+            resetTweens(c, (*tweenPoints_)[i], view, view, 0);
+        }
+    }
+}
+
+// A list with fewer games than the layout has places (one favourite, a short "recent" list) shows each game once, in
+// its order around the selected one, instead of wrapping round and filling every place with copies (James 2026-11-29:
+// "need to show 1 copy of 19xx not repeating ... if there are 2 or more, only show those").
+bool ScrollingList::slotShown(size_t slot) const {
+    if (!items_ || !scrollPoints_) return true;
+    const size_t n = items_->size();
+    if (n == 0 || n >= scrollPoints_->size()) return true;
+    const long item = static_cast<long>(getSelectedIndex()) + static_cast<long>(slot) - static_cast<long>(selectedOffsetIndex_);
+    return item >= 0 && item < static_cast<long>(n);
+}
+
+// after a move: places that now fall outside the short list are emptied, places that come back into it are filled
+void ScrollingList::showShortListOnce() {
+    if (!items_ || items_->empty() || !scrollPoints_ || !tweenPoints_) return;
+    const size_t n = items_->size(), N = scrollPoints_->size();
+    if (n >= N || components_.size() < N) return;
+    for (size_t i = 0; i < N; ++i) {
+        if (!slotShown(i)) { deallocateTexture(i); continue; }
+        if (components_[i]) continue;
+        allocateTexture(i, loopIncrement(itemIndex_, i, n));
+        if (Component* c = components_[i]) {
             c->allocateGraphicsMemory();
             ViewInfo* view = (*scrollPoints_)[i];
             resetTweens(c, (*tweenPoints_)[i], view, view, 0);
@@ -1437,6 +1467,7 @@ void ScrollingList::scrollToSelectedIndex(size_t newSelectedIndex, bool forward,
     components_.rotate(forward);
 
     itemIndex_ = newItemIndex;
+    showShortListOnce();
 
     cachedIdle_ = false;
     cachedAttractIdle_ = false;
@@ -1506,6 +1537,7 @@ void ScrollingList::scroll(bool forward) {
     }
 
     components_.rotate(forward);
+    showShortListOnce();
 
     cachedIdle_ = false;
     cachedAttractIdle_ = false;
