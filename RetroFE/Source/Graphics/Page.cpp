@@ -749,6 +749,20 @@ void Page::selectRandom() {
 // ArcadeMaster: breadcrumbs
 std::function<std::string()> Page::breadcrumbProvider;
 
+std::string Page::friendlyListName(const std::string& name)
+{
+    std::string n = name;
+    if (n.rfind("AM_TP_", 0) == 0) {
+        const std::string key = "_emulators_";
+        size_t k = n.find(key);
+        n = (k != std::string::npos) ? n.substr(k + key.size()) : n.substr(6);
+    }
+    else if (n == "AM_PC") n = "PC Games";
+    else if (n.rfind("AM_", 0) == 0) n = n.substr(3);
+    for (char& ch : n) if (ch == '_') ch = ' ';
+    return n;
+}
+
 std::vector<std::string> Page::collectionPath() {
 	std::vector<std::string> out;
 	for (const MenuInfo_S& m : collections_) {

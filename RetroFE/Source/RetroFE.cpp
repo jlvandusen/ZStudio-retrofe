@@ -901,6 +901,7 @@ bool RetroFE::run() {
 		if (currentPage_) {
 			std::string pl = currentPage_->getPlaylistName();
 			if (pl == "all") pl = "All Games"; else if (pl == "favorites") pl = "Favorites"; else if (pl == "lastplayed") pl = "Last Played";
+			else pl = Page::friendlyListName(pl);
 			if (!pl.empty()) parts.push_back(pl);
 		}
 		std::string out;
