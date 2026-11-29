@@ -1069,6 +1069,9 @@ bool RetroFE::run() {
 	attract_.idleNextTime = static_cast<float>(attractModeNextTime);
 	attract_.idlePlaylistTime = static_cast<float>(attractModePlaylistTime);
 	attract_.idleCollectionTime = static_cast<float>(attractModeCollectionTime);
+	// ArcadeMaster (James 2026-11-29): attract mode never runs in Favorites, Last Played and the other short lists named
+	// in attractModeSkipPlaylist; it moves to the full list first. The check existed but was never connected.
+	attract_.setPlaylistValidator([this](const std::string& playlist) { return currentPage_ && isInAttractModeSkipPlaylist(playlist); });
 	attract_.minTime = attractModeMinTime;
 	attract_.maxTime = attractModeMaxTime;
 	attract_.isFast = attractModeFast;
@@ -2476,7 +2479,17 @@ bool RetroFE::run() {
 				std::string attractModeSkipCollection = "";
 				config_.getProperty(OPTION_ATTRACTMODESKIPCOLLECTION, attractModeSkipCollection);
 				// Check if we need to skip this collection in attract mode or if we can select it
-				if (attractMode_ && currentPage_->getSelectedItem()->name == attractModeSkipCollection)
+				// ArcadeMaster: attractModeSkipCollection may name several menus, comma separated ("Recently Played,Tools")
+				bool amSkipThis = false;
+				if (attractMode_ && currentPage_->getSelectedItem()) {
+					std::stringstream amSs(attractModeSkipCollection); std::string amName;
+					while (std::getline(amSs, amName, ',')) {
+						while (!amName.empty() && amName.front() == ' ') amName.erase(amName.begin());
+						while (!amName.empty() && amName.back() == ' ') amName.pop_back();
+						if (!amName.empty() && currentPage_->getSelectedItem()->name == amName) { amSkipThis = true; break; }
+					}
+				}
+				if (amSkipThis)
 				{
 					currentPage_->setScrolling(Page::ScrollDirectionForward);
 					currentPage_->scroll(true, false);
