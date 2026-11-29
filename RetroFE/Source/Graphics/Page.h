@@ -107,6 +107,11 @@ public:
     // the whole path across RetroFE's page stack (set by RetroFE; "MAIN > RACING > ALL GAMES")
     std::vector<std::string> collectionPath();
     static std::function<std::string()> breadcrumbProvider;
+    // ArcadeMaster: a list's name as people should read it. Lists ArcadeMaster generates carry machine names - a
+    // TeknoParrot install's list is "AM_TP_ArcadeMaster_frontend_CORE_am_emulators_Teknoparrot_Subscribed", which the
+    // breadcrumb and the playlist title showed as it is (James 2026-11-29). AM_TP_<path> -> the install folder's name
+    // ("Teknoparrot Subscribed"), AM_PC -> "PC Games", other underscores -> spaces.
+    static std::string friendlyListName(const std::string& name);
     // ArcadeMaster: touch panels - the panel shown on a monitor ("" = the layout has none), and switching it
     std::string currentPanel(int monitor);
     bool showPanel(int monitor, const std::string& panel);

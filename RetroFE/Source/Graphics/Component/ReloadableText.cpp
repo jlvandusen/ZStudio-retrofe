@@ -346,7 +346,7 @@ void ReloadableText::ReloadTexture() {
     }
     else if (isPlaylistType())
     {
-        text = playlistName;
+        text = Page::friendlyListName(playlistName);   // ArcadeMaster: AM_TP_... -> "Teknoparrot Subscribed"
     }
     // ------------------------------------------------------------
     // Item-driven sources (selectedItem guaranteed non-null here)
