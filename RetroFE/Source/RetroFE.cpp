@@ -796,6 +796,15 @@ void RetroFE::linkPoll() {
 		// Back returns). The search across all systems sends it, then "goto <item>" until the game is selected.
 		if (p[0] == "show" && p.size() >= 2 && !p[1].empty()) {
 			if (menu == p[1]) break;                               // already there
+			// a list this cabinet does not have: say so and stay. Opening it anyway put the SELECTED item up as a list and
+			// hung on the loading screen (2026-11-28, the 2P stand-up "loaded 1944" after the pedestal picked Banshee)
+			{
+				std::error_code ec;
+				if (!std::filesystem::exists(Utils::combinePath(Configuration::absolutePath, "collections", p[1], "settings.conf"), ec)) {
+					link.send("miss\t" + p[1]);
+					break;
+				}
+			}
 			linkShowItem_ = Item();
 			linkShowItem_.name = p[1];
 			linkShowItem_.leaf = false;
