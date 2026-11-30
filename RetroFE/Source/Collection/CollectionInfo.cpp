@@ -248,7 +248,7 @@ auto CollectionInfo::itemIsLess(const std::string& sortTypeParam, bool currentCo
 
         // sort by collections first
         if (lhs->collectionInfo->subsSplit && lhs->collectionInfo != rhs->collectionInfo)
-            return lhs->collectionInfo->lowercaseName() < rhs->collectionInfo->lowercaseName();
+            return Utils::lessNoCase(lhs->collectionInfo->name, rhs->collectionInfo->name);
         
         // no elements left
         if (!lhs->leaf && !rhs->leaf)
@@ -269,8 +269,8 @@ auto CollectionInfo::itemIsLess(const std::string& sortTypeParam, bool currentCo
         if (!currentCollectionMenusort)
             return false;
 
-        // default sort by name
-        return lhs->lowercaseFullTitle() < rhs->lowercaseFullTitle();
+        // default sort by name (no lowercase copies: the same order as lowercaseFullTitle() <)
+        return Utils::lessNoCase(lhs->fullTitle, rhs->fullTitle);
     };
 }
 

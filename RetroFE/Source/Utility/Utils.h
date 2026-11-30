@@ -25,6 +25,7 @@
 #include <shared_mutex>
 #include <memory>
 #include <type_traits>
+#include <cctype>
 
 #ifdef WIN32
 #define NOMINMAX
@@ -63,6 +64,21 @@ public:
     static void coarseSleep(double seconds_to_sleep);
     static void preciseSleep(double seconds_to_sleep);
     static std::string toLower(const std::string& inputStr);
+    // ArcadeMaster: case-insensitive "a < b" with no copies - the same order as toLower(a) < toLower(b), for sorts
+    // (sorting 11,000 games made ~300,000 lowercase copies)
+    static bool lessNoCase(const std::string& a, const std::string& b)
+    {
+        // plain ASCII without std::tolower's per-character locale lookup; anything above 127 still goes through
+        // std::tolower (Main sets the user's locale), so the order is exactly what toLower(a) < toLower(b) gave
+        const size_t n = a.size() < b.size() ? a.size() : b.size();
+        for (size_t i = 0; i < n; ++i) {
+            unsigned char ca = static_cast<unsigned char>(a[i]), cb = static_cast<unsigned char>(b[i]);
+            ca = ca < 128 ? static_cast<unsigned char>(ca >= 'A' && ca <= 'Z' ? ca + 32 : ca) : static_cast<unsigned char>(std::tolower(ca));
+            cb = cb < 128 ? static_cast<unsigned char>(cb >= 'A' && cb <= 'Z' ? cb + 32 : cb) : static_cast<unsigned char>(std::tolower(cb));
+            if (ca != cb) return ca < cb;
+        }
+        return a.size() < b.size();
+    }
     static std::string uppercaseFirst(std::string str);
     static std::string filterComments(const std::string& line);
     static std::string trimEnds(const std::string& str);

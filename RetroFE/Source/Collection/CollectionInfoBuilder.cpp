@@ -1007,7 +1007,16 @@ std::map<std::string, Item*> CollectionInfoBuilder::ImportPlayCount(const std::s
     return curretPlayCountList;
 }
 
-void CollectionInfoBuilder::ImportRomDirectory(const std::string& path, CollectionInfo* info, std::map<std::string, Item*> includeFilter, std::map<std::string, Item*> excludeFilter, bool romHierarchy, bool emuarc)
+void CollectionInfoBuilder::ImportRomDirectory(const std::string& path, CollectionInfo* info, const std::map<std::string, Item*>& includeFilter, const std::map<std::string, Item*>& excludeFilter, bool romHierarchy, bool emuarc)
+{
+    // the names already in the list (include.txt items, an earlier rom path), as the old any_of over info->items saw them
+    std::unordered_set<std::string> seen;
+    seen.reserve(info->items.size() * 2 + 1024);
+    for (const Item* item : info->items) seen.insert(item->name);
+    ImportRomDirectory(path, info, includeFilter, excludeFilter, romHierarchy, emuarc, seen);
+}
+
+void CollectionInfoBuilder::ImportRomDirectory(const std::string& path, CollectionInfo* info, const std::map<std::string, Item*>& includeFilter, const std::map<std::string, Item*>& excludeFilter, bool romHierarchy, bool emuarc, std::unordered_set<std::string>& seen)
 {
     std::vector<std::string> extensions;
     info->extensionList(extensions);
@@ -1024,7 +1033,7 @@ void CollectionInfoBuilder::ImportRomDirectory(const std::string& path, Collecti
 
         // Check if the file is a directory or a file
         if (romHierarchy && fs::is_directory(entry) && file != "." && file != "..") {
-            ImportRomDirectory(entry.path().string(), info, includeFilter, excludeFilter, romHierarchy, emuarc);
+            ImportRomDirectory(entry.path().string(), info, includeFilter, excludeFilter, romHierarchy, emuarc, seen);
         }
         else if (fs::is_regular_file(entry) && file != "." && file != "..") {
             size_t position = file.find_last_of(".");
@@ -1041,8 +1050,8 @@ void CollectionInfoBuilder::ImportRomDirectory(const std::string& path, Collecti
                     size_t start = file.length() >= comparator.length() ? file.length() - comparator.length() : std::string::npos;
 
                     if (start != std::string::npos && file.compare(start, comparator.length(), comparator) == 0) {
-                        // Add item if it doesn't already exist
-                        bool found = std::any_of(info->items.begin(), info->items.end(), [&](const Item* item) { return item->name == basename; });
+                        // Add item if it doesn't already exist (a hash lookup, not a walk over every item)
+                        bool found = seen.count(basename) > 0;
                         if (!found) {
                             auto* i = new Item();
 
@@ -1059,6 +1068,7 @@ void CollectionInfoBuilder::ImportRomDirectory(const std::string& path, Collecti
                                 i->title = i->name;
                             }
                             info->items.push_back(i);
+                            seen.insert(i->name);
                         }
                     }
                 }
