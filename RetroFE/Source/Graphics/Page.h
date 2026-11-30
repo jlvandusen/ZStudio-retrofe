@@ -142,6 +142,9 @@ public:
     void pumpGraphicsPreparation();
     // ArcadeMaster (docs/14 item 5): with perfDetail on, the pump times each component and keeps the slowest three
     static bool perfDetail;
+    // ArcadeMaster: with perfLog on, update() times each menu and component and keeps the slowest here (hitch lines)
+    static bool perfFrame;
+    std::string perfUpdateSlowest;
     std::string perfSlowest;
     bool isGraphicsReadyForFirstRender() const;
     void deInitializeFonts( ) const;

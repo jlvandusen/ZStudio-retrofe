@@ -868,6 +868,7 @@ void RetroFE::linkPoll() {
 
 // ArcadeMaster: settings.conf "perfLog = N" (frame-time telemetry below); also turns on the list-open timing
 static int g_perfLogSec = 0;
+static double g_amInputMs = 0.0, g_amUpdateMs = 0.0;   // ArcadeMaster: this frame's input handling and page update (hitch lines)
 static bool g_layoutHotReload = false;   // settings.conf layoutHotReload = yes (design mode): a saved layout file reloads the page
 static int g_uploadBudgetMs = 0;   // settings.conf textureUploadBudgetMs (Image::beginFrameUploads)
 
@@ -1450,8 +1451,11 @@ bool RetroFE::run() {
 			setState(RETROFE_QUIT_REQUEST);
 		}
 
+		g_amInputMs = 0.0; g_amUpdateMs = 0.0;
 		if (!splashMode && state_accepts_input(state_)) {
+			const Uint64 amI0 = g_perfLogSec > 0 ? SDL_GetPerformanceCounter() : 0;
 			RETROFE_STATE inputState = processUserInput(currentPage_);
+			if (g_perfLogSec > 0) g_amInputMs = (double)(SDL_GetPerformanceCounter() - amI0) * 1000.0 / (double)freq_;
 			if (inputState != RETROFE_IDLE) {
 				setState(inputState);
 			}
@@ -3327,7 +3331,11 @@ bool RetroFE::run() {
 				}
 
 				Image::beginFrameUploads(g_uploadBudgetMs);   // ArcadeMaster: this frame's texture upload budget
+				const Uint64 amU0 = g_perfLogSec > 0 ? SDL_GetPerformanceCounter() : 0;
+				Page::perfFrame = g_perfLogSec > 0;
 				currentPage_->update(animationDt);
+				Page::perfFrame = false;
+				if (g_perfLogSec > 0) g_amUpdateMs = (double)(SDL_GetPerformanceCounter() - amU0) * 1000.0 / (double)freq_;
 
 				// ArcadeMaster: the per-game pictures follow the selection, whatever moved it. A scroll by hand ends in the
 				// highlight steps, which load them. Attract mode scrolls the list from outside the state machine and never
@@ -3387,9 +3395,13 @@ bool RetroFE::run() {
 				if (amTotal > 33.3) {
 					const double amLogic = (double)(amLogicEnd - frameStartTicks) * 1000.0 / (double)freq_;
 					Item* amSel = currentPage_ ? currentPage_->getSelectedItem() : nullptr;
-					char amBuf[320];
-					snprintf(amBuf, sizeof(amBuf), "hitch %.1f ms: logic %.1f  draw %.1f  present %.1f | state %d | item %s",
-						amTotal, amLogic, g_amDrawMs, g_amPresentMs, (int)state_, amSel ? amSel->name.c_str() : "-");
+					// logic = input + page update + the state steps (the rest); the page update names its slowest part
+					char amBuf[640];
+					snprintf(amBuf, sizeof(amBuf), "hitch %.1f ms: logic %.1f (input %.1f, update %.1f, steps %.1f)  draw %.1f  present %.1f | state %d %s | item %s%s%s",
+						amTotal, amLogic, g_amInputMs, g_amUpdateMs, std::max(0.0, amLogic - g_amInputMs - g_amUpdateMs), g_amDrawMs, g_amPresentMs,
+						(int)state_, stateToString(state_).c_str(), amSel ? amSel->name.c_str() : "-",
+						currentPage_ && !currentPage_->perfUpdateSlowest.empty() ? " | slowest in update: " : "",
+						currentPage_ ? currentPage_->perfUpdateSlowest.c_str() : "");
 					LOG_INFO("Perf", amBuf);
 				}
 			}
