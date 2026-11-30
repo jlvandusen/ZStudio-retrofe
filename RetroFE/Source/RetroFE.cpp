@@ -896,7 +896,9 @@ bool RetroFE::run() {
 		std::vector<std::string> parts;
 		for (Page* p : stack) {
 			if (!p) continue;
-			for (const std::string& n : p->collectionPath()) if (parts.empty() || parts.back() != n) parts.push_back(n);
+			// a list's own name as the player reads it: AM_TP_..._emulators_TeknoParrot -> TeknoParrot, AM_PC -> PC Games
+			// (2026-11-29, pedestal: "MAIN > ARCADE > AM_TP_ARCADEMASTER_FRONTEND_LEGENDS_AM_EMULATORS_TEKNO...")
+			for (const std::string& raw : p->collectionPath()) { std::string n = Page::friendlyListName(raw); if (parts.empty() || parts.back() != n) parts.push_back(n); }
 		}
 		if (currentPage_) {
 			std::string pl = currentPage_->getPlaylistName();
