@@ -15,6 +15,7 @@
  */
 
 #include "RetroFE.h"
+#include <deque>
 #include "Utility/DirListCache.h"
 #include "Collection/CollectionInfo.h"
 #include "Collection/CollectionInfoBuilder.h"
@@ -764,6 +765,27 @@ void RetroFE::linkPoll() {
 		}
 	}
 
+	// ArcadeMaster: a "press" that came while the menu was moving (attract mode, a scroll, a page change) waits here for
+	// up to 5 s and is pressed once the menu stands still. Tools send it once (Measure-Performance, tests); dropped, it
+	// only stopped attract mode and the measurement waited for nothing. goto / open / show stay "dropped, resent by the
+	// helper": a waiting open plus the helper's resend would open twice.
+	static std::deque<std::string> pendingPress;   // in order, at most 32
+	static uint64_t pendingAt = 0;
+	while (!pendingPress.empty()) {
+		if (kioskLock_ || static_cast<double>(now - pendingAt) * 1000.0 / static_cast<double>(freq_) > 5000.0) {
+			LOG_WARNING("Link", std::to_string(pendingPress.size()) + " press(es) from " + pendingPress.front() + ": the menu did not stand still within 5 s - dropped");
+			pendingPress.clear();
+			break;
+		}
+		if (still) {
+			// one per frame: the press moves the menu, the next one waits until it stands still again
+			const std::string a = pendingPress.front(); pendingPress.pop_front(); pendingAt = now;
+			if (input_.pulseAction(a)) { attract_.reset(); LOG_INFO("Link", "press " + a + " (waited for the menu)"); }
+		}
+		else attract_.reset();
+		break;
+	}
+
 	std::string cmd;
 	while (link.receive(cmd)) {
 		// ArcadeMaster: attract mode keeps the menu moving, so a command never found it standing still (the touch search
@@ -774,6 +796,12 @@ void RetroFE::linkPoll() {
 		// ArcadeMaster: "reloadmenu" - the menu changed on disk (a controller, drive or emulator came or went and
 		// Set-CabinetMode rewrote collections\Main\menu.txt): rebuild the main menu from disk without a restart
 		if (cmd == "reloadmenu") { reloadMenuRequested_.store(true); continue; }
+		if ((!still || !pendingPress.empty()) && !kioskLock_ && cmd.rfind("press\t", 0) == 0 && cmd.size() > 6) {
+			if (pendingPress.empty()) pendingAt = now;
+			if (pendingPress.size() < 32) pendingPress.push_back(cmd.substr(6));
+			attract_.reset();   // waits for the menu (above), in order
+			continue;
+		}
 		if (!still || kioskLock_) { if (!kioskLock_) attract_.reset(); continue; }   // busy: dropped, the helper sends again
 		std::vector<std::string> p;
 		std::stringstream ss(cmd); std::string part;
@@ -1463,7 +1491,11 @@ bool RetroFE::run() {
 
 		// Exit splash mode when an active key is pressed
 		if (splashMode) {
-			if (screensaver || input_.newKeyPressed(UserInput::KeyCodeSelect)) {
+			// ArcadeMaster: AM_SKIP_INTRO=1 (the launcher sets it when it restarts the frontend after a crash, a theme change
+			// or a reload): the intro ends as soon as the menu is loaded, as if Select had been pressed. The first start of
+			// the day still plays it in full.
+			static const bool skipIntro = [] { const char* v = std::getenv("AM_SKIP_INTRO"); return v && std::string(v) == "1"; }();
+			if (screensaver || (skipIntro && (initialized || initializeError)) || input_.newKeyPressed(UserInput::KeyCodeSelect)) {
 				exitSplashMode = true;
 				// No need to drain event queue here, main loop did it.
 				input_.resetStates();
@@ -1544,7 +1576,9 @@ bool RetroFE::run() {
 
 			// Handle end of splash mode
 			case RETROFE_SPLASH_EXIT:
-			if (currentPage_ && pageIdle()) {
+			// ArcadeMaster: a skipped intro (Select, AM_SKIP_INTRO) does not wait for the stopped intro's animations to run out
+			// (pageIdle gave up only after 3 s)
+			if (currentPage_ && (exitSplashMode || pageIdle())) {
 				// Save layout information before cleanup
 				int currentLayout = currentPage_->getCurrentLayout();
 
@@ -3132,7 +3166,7 @@ bool RetroFE::run() {
 
 			// Wait for splash mode animation to finish
 			case RETROFE_NEW:
-			if (currentPage_ && pageIdle())
+			if (currentPage_ && (pageIdle() || exitSplashMode))
 			{
 				setState(RETROFE_IDLE);
 			}
