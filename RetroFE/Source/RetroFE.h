@@ -196,6 +196,8 @@ private:
     static void     handleSigusr1(int sig);
     static void     handleSighup(int sig);
     static std::atomic<bool> reloadRequested_;
+    static std::atomic<bool> reloadMenuRequested_;   // ArcadeMaster: "reloadmenu" - read the menu collection again
+    bool reloadMenuData_ = false;                     // the reload in progress also re-reads the collection from disk
     static std::atomic<bool> sighupReceived_;
 
     std::vector<std::string> collectionCycle_;

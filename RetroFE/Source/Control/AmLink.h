@@ -3,7 +3,7 @@
 // uses 127.0.0.1, so nothing on the network can drive it directly.
 //   settings.conf  linkEvents = yes        (default no)
 //                  linkSendPort = 47801    events out:  select / launch / hello, tab separated
-//                  linkRecvPort = 47802    commands in: goto <item> <collection> | open | back | show <collection> | press <action>
+//                  linkRecvPort = 47802    commands in: goto <item> <collection> | open | back | show <collection> | press <action> | reload | reloadmenu
 #pragma once
 #include <string>
 #include <cstdint>
