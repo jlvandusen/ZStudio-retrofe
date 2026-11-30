@@ -78,6 +78,7 @@
 #endif
 
 std::atomic<bool> RetroFE::reloadRequested_{false};
+std::atomic<bool> RetroFE::reloadMenuRequested_{false};
 std::atomic<bool> RetroFE::sighupReceived_{false};
 
 void RetroFE::handleSigusr1(int) {
@@ -761,6 +762,9 @@ void RetroFE::linkPoll() {
 		// ArcadeMaster: "reload" - build the open page again from the layout files on disk (theme design; the request waits
 		// until the menu stands still, so it is never dropped)
 		if (cmd == "reload") { reloadRequested_.store(true); continue; }
+		// ArcadeMaster: "reloadmenu" - the menu changed on disk (a controller, drive or emulator came or went and
+		// Set-CabinetMode rewrote collections\Main\menu.txt): rebuild the main menu from disk without a restart
+		if (cmd == "reloadmenu") { reloadMenuRequested_.store(true); continue; }
 		if (!still || kioskLock_) { if (!kioskLock_) attract_.reset(); continue; }   // busy: dropped, the helper sends again
 		std::vector<std::string> p;
 		std::stringstream ss(cmd); std::string part;
@@ -1379,6 +1383,17 @@ bool RetroFE::run() {
 		// Check for pending hot-reload (SIGUSR1, the watcher above, the cabinet link's "reload"). Only act when safe: the
 		// menu stands still on a page that is not a nested menu. ArcadeMaster: the request is kept until then (it used to
 		// be dropped when the moment was wrong, and it was refused inside every game list, where pages_ is not empty).
+		// ArcadeMaster: a pending "reloadmenu" applies on the top page (the main menu) when the menu stands still; inside a
+		// game list it waits until the player is back on the main menu
+		if (!splashMode && reloadMenuRequested_.load()
+			&& state_ == RETROFE_IDLE && !menuMode_ && pages_.empty()
+			&& currentPage_ && currentPage_->getMenuDepth() <= 1 && pageIdle()
+			&& reloadMenuRequested_.exchange(false))
+		{
+			LOG_INFO("RetroFE", "the menu changed - reloading it from disk");
+			reloadMenuData_ = true;
+			setState(RETROFE_RELOAD_REQUEST);
+		}
 		if (!splashMode && reloadRequested_.load()
 			&& state_ == RETROFE_IDLE && !menuMode_
 			&& currentPage_ && currentPage_->getMenuDepth() <= 1 && pageIdle()
@@ -3147,7 +3162,16 @@ bool RetroFE::run() {
 				auto        offsets   = currentPage_->getLastPlaylistOffsets();
 
 				// Detach the CollectionInfo so deInitialize() won't delete it
+				Item* amSelItem = currentPage_->getSelectedItem();
+				const std::string amSelName = amSelItem ? amSelItem->name : "";
 				CollectionInfo* collection = currentPage_->detachCollection();
+				// ArcadeMaster: "reloadmenu" - the collection itself is read again from disk (menu.txt, its lists); the old one
+				// is kept if the new one cannot be built
+				if (reloadMenuData_) {
+					CollectionInfo* fresh = getCollection(colName);
+					if (fresh) { delete collection; collection = fresh; }
+					else LOG_WARNING("RetroFE", "reloadmenu: could not read " + colName + " again - keeping the old menu");
+				}
 
 				// Tear down old page
 				currentPage_->freeGraphicsMemory();
@@ -3166,6 +3190,7 @@ bool RetroFE::run() {
 					currentPage_->setLastPlaylistOffsets(offsets);
 					currentPage_->selectPlaylist(playlist);
 					currentPage_->setScrollOffsetIndex(offset);
+					if (reloadMenuData_ && !amSelName.empty()) currentPage_->selectItemByName(amSelName, "");   // keep the same entry selected
 					currentPage_->setSelectedItem();
 					currentPage_->onNewItemSelected();
 					currentPage_->setLocked(kioskLock_);
@@ -3176,6 +3201,7 @@ bool RetroFE::run() {
 					primeActivePacingAfterBlockingWork();
 
 					LOG_INFO("RetroFE", "Layout hot-reload complete");
+					reloadMenuData_ = false;
 				}
 				else
 				{
