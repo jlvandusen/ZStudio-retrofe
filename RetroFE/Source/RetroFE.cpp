@@ -15,6 +15,7 @@
  */
 
 #include "RetroFE.h"
+#include "Utility/DirListCache.h"
 #include "Collection/CollectionInfo.h"
 #include "Collection/CollectionInfoBuilder.h"
 #include "Collection/Item.h"
@@ -396,6 +397,13 @@ int RetroFE::initialize(void* context) {
 		LOG_INFO("Payload", "Startup sync disabled by config (payload.enabled=false)");
 	}
 
+	// ArcadeMaster (docs/14 item 5): folder listings kept between runs (settings.conf dirListCache = no turns it off)
+	{
+		bool dirListCache = true;
+		instance->config_.getProperty("dirListCache", dirListCache);
+		if (dirListCache) DirListCache::start(Configuration::absolutePath);
+	}
+
 	// =================================================================
 	// STEP 2: METADATA & DATABASE SCHEMAS LIFECYCLE DEPLOYMENT
 	// =================================================================
@@ -699,6 +707,7 @@ bool RetroFE::deInitialize() {
 	VideoPool::shutdown();
 	ThreadPool::getInstance().wait();
 	HiScores::getInstance().saveGlobalCacheToDisk();
+	DirListCache::flush();   // ArcadeMaster: folder listings (docs/14 item 5)
 
 	if (musicPlayer_) {
 		musicPlayer_->shutdown();

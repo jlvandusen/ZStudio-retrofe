@@ -14,6 +14,7 @@
  * along with RetroFE.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "CollectionInfoBuilder.h"
+#include "../Utility/DirListCache.h"
 #include "CollectionInfo.h"
 #include "Item.h"
 #include "../Database/Configuration.h"
@@ -1022,20 +1023,23 @@ void CollectionInfoBuilder::ImportRomDirectory(const std::string& path, Collecti
     info->extensionList(extensions);
 
     LOG_INFO("CollectionInfoBuilder", "Scanning directory \"" + path + "\"");
-    if (!fs::exists(path) || !fs::is_directory(path))
+    // ArcadeMaster (docs/14 item 5): the listing comes from DirListCache (kept between runs, checked by the folder's
+    // last-write time), so a cold start on a hard disk does not read every ROM folder entry by entry again
+    DirListCache::Listing listing;
+    if (!DirListCache::list(path, listing) || !listing)
     {
         LOG_INFO("CollectionInfoBuilder", "Could not read directory \"" + path + "\". Ignore if this is a menu.");
         return;
     }
 
-    for (const auto& entry : fs::directory_iterator(path)) {
-        std::string file = entry.path().filename().string();
+    for (const auto& entry : *listing) {
+        const std::string& file = entry.name;
 
         // Check if the file is a directory or a file
-        if (romHierarchy && fs::is_directory(entry) && file != "." && file != "..") {
-            ImportRomDirectory(entry.path().string(), info, includeFilter, excludeFilter, romHierarchy, emuarc, seen);
+        if (romHierarchy && entry.isDir) {
+            ImportRomDirectory((fs::path(path) / file).string(), info, includeFilter, excludeFilter, romHierarchy, emuarc, seen);
         }
-        else if (fs::is_regular_file(entry) && file != "." && file != "..") {
+        else if (entry.isFile) {
             size_t position = file.find_last_of(".");
             std::string basename = (std::string::npos == position) ? file : file.substr(0, position);
 

@@ -15,6 +15,7 @@
 */
 
 #include "Utils.h"
+#include "DirListCache.h"
 #include "../Database/Configuration.h"
 #include "Log.h"
 #include <algorithm>
@@ -234,35 +235,25 @@ void Utils::populateCache(const std::filesystem::path& directory) {
 
     LOG_FILECACHE("Populate", "Populating cache for directory: " + dirKey.string());
 
-    if (!is_valid_directory(directory)) {
+    FileSet files;
+
+    // ArcadeMaster (docs/14 item 5): DirListCache keeps the listing between runs (one folder open instead of
+    // reading every entry); without it, the folder is read as before
+    DirListCache::Listing listing;
+    if (!DirListCache::list(directory.string(), listing) || !listing) {
         std::unique_lock lock(fileCacheMutex);
         nonExistingDirectories.insert(dirKey);
         LOG_FILECACHE("Skip", "Directory not present/not a directory: " + removeAbsolutePath(dirKey.string()));
         return;
     }
-
-    FileSet files;
-
-    std::error_code ec;
-    fs::directory_options opts = fs::directory_options::skip_permission_denied;
-    fs::directory_iterator it(directory, opts, ec), end;
-
-    if (ec) {
-        std::unique_lock lock(fileCacheMutex);
-        nonExistingDirectories.insert(dirKey);
-        LOG_FILECACHE("Skip", "Failed to open directory (ec): " + removeAbsolutePath(dirKey.string()));
-        return;
-    }
-
-    for (; it != end; it.increment(ec)) {
-        if (ec) { ec.clear(); continue; }
-        if (!is_file_or_link_to_file(*it)) continue;
-
-        std::string fname = it->path().filename().string();
+    files.reserve(listing->size());
+    for (const auto& e : *listing) {
+        if (!e.isFile) continue;
 #ifdef _WIN32
-        fname = Utils::toLower(fname); // keep your existing behavior
+        files.insert(Utils::toLower(e.name)); // keep your existing behavior
+#else
+        files.insert(e.name);
 #endif
-        files.insert(std::move(fname));
     }
 
     auto constFilesPtr = std::make_shared<const FileSet>(std::move(files));
