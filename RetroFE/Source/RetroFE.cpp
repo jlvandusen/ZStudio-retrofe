@@ -776,6 +776,14 @@ void RetroFE::linkPoll() {
 			else link.send("miss\t" + p[1]);
 			break;
 		}
+		// ArcadeMaster: "press <action>" - one pulse of a controls.conf action by name (letterDown, nextPlaylist, select, ...),
+		// the same as a touch button. 127.0.0.1 only, like every link command: tools (Measure-Performance, tests) can drive
+		// and time the menus on a cabinet with nobody at it. Not a remote action, so the link does not follow it.
+		if (p[0] == "press" && p.size() >= 2) {
+			if (input_.pulseAction(p[1])) { attract_.reset(); LOG_INFO("Link", "press " + p[1]); }
+			else LOG_WARNING("Link", "press: unknown action " + p[1]);
+			break;
+		}
 		if (p[0] == "back") {                                  // what the Back button does inside a menu; never quits the frontend
 			bool wouldQuit = false;
 			if (back(wouldQuit) && !wouldQuit) {
