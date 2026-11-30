@@ -230,10 +230,13 @@ private:
         std::string videoPath;
         std::string idleImagePath;
         std::string selectedImagePath;
+        bool resolved = false;   // ArcadeMaster: looked up on first use
     };
 
     std::vector<ResolvedMedia> mediaCache_;
     void precalculateMediaPaths();
+    const ResolvedMedia& mediaAt(size_t i);       // resolves on first use
+    ResolvedMedia resolveMedia(size_t i);
 
     bool layoutMode_;
     bool commonMode_;

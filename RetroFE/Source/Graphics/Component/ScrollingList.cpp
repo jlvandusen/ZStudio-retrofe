@@ -145,112 +145,119 @@ void ScrollingList::setItems(std::vector<Item*>* items) {
 
 }
 
+// ArcadeMaster: the artwork / video path of each game is looked up when that game first needs it (it scrolls into
+// view), not for the whole list up front. setItems on an 11,000-game list resolved 11,000 x several candidate names
+// x several extensions of files nobody would see: ~0.9 s of "select" on every list open (more on a hard disk).
 void ScrollingList::precalculateMediaPaths() {
-    if (!items_ || items_->empty()) return;
-
     mediaCache_.clear();
-    mediaCache_.resize(items_->size());
+    if (!items_ || items_->empty()) return;
+    mediaCache_.resize(items_->size());   // every entry unresolved
+}
 
+const ScrollingList::ResolvedMedia& ScrollingList::mediaAt(size_t i) {
+    ResolvedMedia& m = mediaCache_[i];
+    if (!m.resolved) { m = resolveMedia(i); m.resolved = true; }
+    return m;
+}
+
+ScrollingList::ResolvedMedia ScrollingList::resolveMedia(size_t i) {
     const std::string& selectedItemName = getSelectedItemName();
+    Item* item = (*items_)[i];
+    ResolvedMedia media;
 
-    for (size_t i = 0; i < items_->size(); ++i) {
-        Item* item = (*items_)[i];
-        ResolvedMedia media;
+    const bool isSelectedItem = (selectedImage_ && item->name == selectedItemName);
+    const std::vector<std::string_view>& cachedNames = item->baseNameCandidates(imageTypeLC_);
 
-        const bool isSelectedItem = (selectedImage_ && item->name == selectedItemName);
-        const std::vector<std::string_view>& cachedNames = item->baseNameCandidates(imageTypeLC_);
+    for (size_t iter = 0; iter <= cachedNames.size(); ++iter) {
+        std::string name = (iter < cachedNames.size()) ? std::string(cachedNames[iter]) : "default";
+        std::string imagePath, videoPath;
 
-        for (size_t iter = 0; iter <= cachedNames.size(); ++iter) {
-            std::string name = (iter < cachedNames.size()) ? std::string(cachedNames[iter]) : "default";
-            std::string imagePath, videoPath;
-
-            if (layoutMode_) {
-                std::string subPath = commonMode_ ? "_common" : collectionName;
-                buildPaths(imagePath, videoPath, layoutCollectionsBase_, subPath, imageType_, videoType_);
+        if (layoutMode_) {
+            std::string subPath = commonMode_ ? "_common" : collectionName;
+            buildPaths(imagePath, videoPath, layoutCollectionsBase_, subPath, imageType_, videoType_);
+        }
+        else {
+            if (commonMode_) {
+                buildPaths(imagePath, videoPath, commonCollectionsBase_, "", imageType_, videoType_);
             }
             else {
-                if (commonMode_) {
-                    buildPaths(imagePath, videoPath, commonCollectionsBase_, "", imageType_, videoType_);
-                }
-                else {
-                    config_.getMediaPropertyAbsolutePath(collectionName, imageType_, false, imagePath);
-                    config_.getMediaPropertyAbsolutePath(collectionName, videoType_, false, videoPath);
-                }
+                config_.getMediaPropertyAbsolutePath(collectionName, imageType_, false, imagePath);
+                config_.getMediaPropertyAbsolutePath(collectionName, videoType_, false, videoPath);
             }
-
-            // Try resolving primary paths
-            if (media.videoPath.empty() && videoType_ != "null") {
-                VideoBuilder::resolveVideoPath(videoPath, name, media.videoPath);
-            }
-            if (media.idleImagePath.empty() && !imageType_.empty()) {
-                ImageBuilder::resolveImagePath(imagePath, name, media.idleImagePath);
-                if (isSelectedItem) {
-                    ImageBuilder::resolveImagePath(imagePath, name + "-selected", media.selectedImagePath);
-                }
-            }
-
-            // If we found both, stop searching
-            if (!media.videoPath.empty() && !media.idleImagePath.empty()) break;
-
-            // Try Item-specific paths
-            std::string itemImagePath, itemVideoPath;
-            if (layoutMode_) {
-                buildPaths(itemImagePath, itemVideoPath, layoutCollectionsBase_, item->collectionInfo->name, imageType_, videoType_);
-            }
-            else {
-                config_.getMediaPropertyAbsolutePath(item->collectionInfo->name, imageType_, false, itemImagePath);
-                config_.getMediaPropertyAbsolutePath(item->collectionInfo->name, videoType_, false, itemVideoPath);
-            }
-
-            if (media.videoPath.empty() && videoType_ != "null") {
-                VideoBuilder::resolveVideoPath(itemVideoPath, name, media.videoPath);
-            }
-            if (media.idleImagePath.empty() && !imageType_.empty()) {
-                ImageBuilder::resolveImagePath(itemImagePath, name, media.idleImagePath);
-                if (isSelectedItem) {
-                    ImageBuilder::resolveImagePath(itemImagePath, name + "-selected", media.selectedImagePath);
-                }
-            }
-
-            if (!media.videoPath.empty() || !media.idleImagePath.empty()) break;
         }
 
-        // Fallback: System Artwork
-        if (media.videoPath.empty() && media.idleImagePath.empty()) {
-            std::string sysImgPath, sysVidPath;
-            if (layoutMode_) {
-                sysImgPath = Utils::combinePath(layoutCollectionsBase_, commonMode_ ? "_common" : item->name, "system_artwork");
+        // Try resolving primary paths
+        if (media.videoPath.empty() && videoType_ != "null") {
+            VideoBuilder::resolveVideoPath(videoPath, name, media.videoPath);
+        }
+        if (media.idleImagePath.empty() && !imageType_.empty()) {
+            ImageBuilder::resolveImagePath(imagePath, name, media.idleImagePath);
+            if (isSelectedItem) {
+                ImageBuilder::resolveImagePath(imagePath, name + "-selected", media.selectedImagePath);
+            }
+        }
+
+        // If we found both, stop searching
+        if (!media.videoPath.empty() && !media.idleImagePath.empty()) break;
+
+        // Try Item-specific paths
+        std::string itemImagePath, itemVideoPath;
+        if (layoutMode_) {
+            buildPaths(itemImagePath, itemVideoPath, layoutCollectionsBase_, item->collectionInfo->name, imageType_, videoType_);
+        }
+        else {
+            config_.getMediaPropertyAbsolutePath(item->collectionInfo->name, imageType_, false, itemImagePath);
+            config_.getMediaPropertyAbsolutePath(item->collectionInfo->name, videoType_, false, itemVideoPath);
+        }
+
+        if (media.videoPath.empty() && videoType_ != "null") {
+            VideoBuilder::resolveVideoPath(itemVideoPath, name, media.videoPath);
+        }
+        if (media.idleImagePath.empty() && !imageType_.empty()) {
+            ImageBuilder::resolveImagePath(itemImagePath, name, media.idleImagePath);
+            if (isSelectedItem) {
+                ImageBuilder::resolveImagePath(itemImagePath, name + "-selected", media.selectedImagePath);
+            }
+        }
+
+        if (!media.videoPath.empty() || !media.idleImagePath.empty()) break;
+    }
+
+    // Fallback: System Artwork
+    if (media.videoPath.empty() && media.idleImagePath.empty()) {
+        std::string sysImgPath, sysVidPath;
+        if (layoutMode_) {
+            sysImgPath = Utils::combinePath(layoutCollectionsBase_, commonMode_ ? "_common" : item->name, "system_artwork");
+            sysVidPath = sysImgPath;
+        }
+        else {
+            if (commonMode_) {
+                sysImgPath = Utils::combinePath(commonCollectionsBase_, "system_artwork");
                 sysVidPath = sysImgPath;
             }
             else {
-                if (commonMode_) {
-                    sysImgPath = Utils::combinePath(commonCollectionsBase_, "system_artwork");
-                    sysVidPath = sysImgPath;
-                }
-                else {
-                    config_.getMediaPropertyAbsolutePath(item->name, imageType_, true, sysImgPath);
-                    config_.getMediaPropertyAbsolutePath(item->name, videoType_, true, sysVidPath);
-                }
-            }
-
-            if (videoType_ != "null") VideoBuilder::resolveVideoPath(sysVidPath, videoType_, media.videoPath);
-            if (!imageType_.empty()) {
-                ImageBuilder::resolveImagePath(sysImgPath, imageType_, media.idleImagePath);
-                if (isSelectedItem) ImageBuilder::resolveImagePath(sysImgPath, imageType_ + "-selected", media.selectedImagePath);
+                config_.getMediaPropertyAbsolutePath(item->name, imageType_, true, sysImgPath);
+                config_.getMediaPropertyAbsolutePath(item->name, videoType_, true, sysVidPath);
             }
         }
 
-        // Fallback: ROM Path
-        if (media.videoPath.empty() && media.idleImagePath.empty()) {
-            if (videoType_ != "null") VideoBuilder::resolveVideoPath(item->filepath, videoType_, media.videoPath);
-            if (!imageType_.empty()) {
-                ImageBuilder::resolveImagePath(item->filepath, imageType_, media.idleImagePath);
-                if (isSelectedItem) ImageBuilder::resolveImagePath(item->filepath, imageType_ + "-selected", media.selectedImagePath);
-            }
+        if (videoType_ != "null") VideoBuilder::resolveVideoPath(sysVidPath, videoType_, media.videoPath);
+        if (!imageType_.empty()) {
+            ImageBuilder::resolveImagePath(sysImgPath, imageType_, media.idleImagePath);
+            if (isSelectedItem) ImageBuilder::resolveImagePath(sysImgPath, imageType_ + "-selected", media.selectedImagePath);
         }
-
-        mediaCache_[i] = media;
     }
+
+    // Fallback: ROM Path
+    if (media.videoPath.empty() && media.idleImagePath.empty()) {
+        if (videoType_ != "null") VideoBuilder::resolveVideoPath(item->filepath, videoType_, media.videoPath);
+        if (!imageType_.empty()) {
+            ImageBuilder::resolveImagePath(item->filepath, imageType_, media.idleImagePath);
+            if (isSelectedItem) ImageBuilder::resolveImagePath(item->filepath, imageType_ + "-selected", media.selectedImagePath);
+        }
+    }
+
+    return media;
 }
 
 void ScrollingList::selectItemByName(std::string_view name)
@@ -1211,7 +1218,7 @@ bool ScrollingList::allocateTexture(size_t componentIndex, size_t fullListIndex)
     Component* existingComponent = components_[componentIndex];
     components_[componentIndex] = nullptr;
 
-    const ResolvedMedia& media = mediaCache_[fullListIndex];
+    const ResolvedMedia& media = mediaAt(fullListIndex);   // resolved on first use
     const Item* item = (*items_)[fullListIndex];
     Component* t = nullptr;
 
