@@ -1526,6 +1526,10 @@ bool Page::playlistExists(const std::string& playlist) {
 
 void Page::update(float dt) {
 	const std::string& playlistName = getPlaylistName();
+	// ArcadeMaster: perfFrame - the slowest menu / component of this update, for the hitch line
+	const bool amTime = perfFrame;
+	const double amF = amTime ? static_cast<double>(SDL_GetPerformanceFrequency()) / 1000.0 : 1.0;
+	double amSlowMs = 0.0; std::string amSlow;
 	bool playlistNameChanged = false;
 
 	if (playlistName != lastPlaylistName_) {
@@ -1542,7 +1546,9 @@ void Page::update(float dt) {
 				menu->playlistName = lastPlaylistName_;
 			}
 
+			const Uint64 amM0 = amTime ? SDL_GetPerformanceCounter() : 0;
 			menu->update(dt);
+			if (amTime) { const double ms = (SDL_GetPerformanceCounter() - amM0) / amF; if (ms > amSlowMs) { amSlowMs = ms; amSlow = "menu"; } }
 
 			if (!menu->isScrollingListIdle()) {
 				menuIdle = false;
@@ -1564,8 +1570,17 @@ void Page::update(float dt) {
 					(*it)->playlistName = lastPlaylistName_;
 				}
 
+				const Uint64 amC0 = amTime ? SDL_GetPerformanceCounter() : 0;
 				(*it)->liveBegin();
 				bool done = (*it)->update(dt);
+				if (amTime) {
+					const double ms = (SDL_GetPerformanceCounter() - amC0) / amF;
+					if (ms > amSlowMs) {
+						amSlowMs = ms; amSlow = typeid(**it).name();
+						std::string_view fp = (*it)->filePath();
+						if (!fp.empty()) { const size_t sl = fp.find_last_of("/\\"); amSlow += " "; amSlow += std::string(fp.substr(sl == std::string_view::npos ? 0 : sl + 1)); }
+					}
+				}
 				(*it)->liveEnd();   // ArcadeMaster: live wheel / button state
 
 				if (!(*it)->isIdle()) {
@@ -1591,6 +1606,7 @@ void Page::update(float dt) {
 		}
 	}
 
+	if (amTime) { char b[48]; snprintf(b, sizeof(b), "%.1f ms ", amSlowMs); perfUpdateSlowest = amSlowMs >= 1.0 ? b + amSlow : std::string(); }
 	cachedIsMenuIdle_ = menuIdle;
 	cachedIsGraphicsIdle_ = graphicsIdle;
 	cachedIsIdle_ = menuIdle && graphicsIdle;
@@ -1710,6 +1726,7 @@ void Page::draw(int monitor) {
 }
 
 bool Page::perfDetail = false;
+bool Page::perfFrame = false;
 
 void Page::pumpGraphicsPreparation() {
 	std::vector<std::pair<double, std::string>> slow;   // ArcadeMaster: perfDetail timing
