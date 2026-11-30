@@ -695,10 +695,10 @@ void MetadataDatabase::injectMetadata(CollectionInfo* collection) {
     for (auto* item : *items) itemMap.try_emplace(item->name, item);
 
     if (sqlite3_prepare_v2(handle,
-        "SELECT DISTINCT Meta.name, Meta.title, Meta.year, Meta.manufacturer, Meta.developer, "
+        "SELECT Meta.name, Meta.title, Meta.year, Meta.manufacturer, Meta.developer, "
         "Meta.genre, Meta.players, Meta.ctrltype, Meta.buttons, Meta.joyways, Meta.cloneOf, "
         "Meta.rating, Meta.score, Meta.iscoredId, Meta.iscoredType "
-        "FROM Meta WHERE collectionName=? ORDER BY title ASC;",
+        "FROM Meta WHERE collectionName=?;",   // ArcadeMaster: no DISTINCT / ORDER BY - the unique index on (collectionName, name) already makes every row unique per game, and the rows only fill a name lookup; both made SQLite build a temp b-tree and sort for every (sub)collection
         -1, &stmt, nullptr) != SQLITE_OK) {
         LOG_ERROR("Metadata", "Failed to prepare metadata query for injection.");
         return;
