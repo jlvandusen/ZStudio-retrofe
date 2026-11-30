@@ -36,6 +36,8 @@
 #include <fstream>
 #include <algorithm>
 #include <filesystem>
+#include <unordered_map>
+#include <unordered_set>
 
 CollectionInfoBuilder::CollectionInfoBuilder(Configuration &c, MetadataDatabase &mdb)
     : conf_(c)
@@ -276,23 +278,22 @@ bool CollectionInfoBuilder::ImportBasicList(CollectionInfo *info, const std::str
         return false;
     }
 
-    std::string line; 
+    std::string line;
     Item* i;
+    // ArcadeMaster: the names already in the list, so a repeated line is found in one step (was a walk of the whole
+    // list for every line). The name is compared without its '\r', so a Windows-format file is checked too.
+    std::unordered_set<std::string> seen;
+    seen.reserve(list.size() * 2 + 64);
+    for (const Item* existing : list) seen.insert(existing->name);
     while(std::getline(includeStream, line)) {
         line = Utils::filterComments(line);
-        
+
         if (!line.empty()) {
+            line.erase( std::remove(line.begin(), line.end(), '\r'), line.end() );
+            if (line.empty()) continue;
 
-            bool found = false;
-            for (auto it = list.begin(); it != list.end(); ++it) {
-                if (line == (*it)->name) {
-                    found = true;
-                }
-            }
-
-            if (!found) {
+            if (seen.insert(line).second) {
                 i = new Item();
-                line.erase( std::remove(line.begin(), line.end(), '\r'), line.end() );
 
                 i->fullTitle = line;
                 i->name = line;
@@ -641,6 +642,22 @@ void CollectionInfoBuilder::loadPlaylistItems(CollectionInfo* info, std::map<std
         return;
     }
 
+    // ArcadeMaster: "<collection>\x1f<game>" -> the first game with that name in the list (the old walk stopped at the
+    // first match too). Built on first use, once for all the playlists.
+    std::unordered_map<std::string, Item*> byName;
+    bool byNameBuilt = false;
+    auto findItem = [&](const std::string& collectionName, const std::string& itemName) -> Item* {
+        if (!byNameBuilt) {
+            byName.reserve(info->items.size() * 2 + 16);
+            for (Item* item : info->items) {
+                byName.emplace(item->collectionInfo->name + '\x1f' + item->name, item);
+            }
+            byNameBuilt = true;
+        }
+        auto f = byName.find(collectionName + '\x1f' + itemName);
+        return f == byName.end() ? nullptr : f->second;
+    };
+
     for (const auto& entry : fs::directory_iterator(path)) {
         if (fs::is_regular_file(entry)) {
             std::string file = entry.path().filename().string();
@@ -689,19 +706,23 @@ void CollectionInfoBuilder::loadPlaylistItems(CollectionInfo* info, std::map<std
                         }
                     }
 
-                    for (Item* item : info->items) {
-                        if ((item->name == itemName || itemName == "*") && item->collectionInfo->name == collectionName) {
-                            if (pfItem->playCount) {
-                                item->playCount = pfItem->playCount;
-                                item->lastPlayed = pfItem->lastPlayed;
-                            }
-                            if (basename == "favorites")
-                                item->isFavorite = true;
-                            info->playlists[basename]->push_back(item);
-
-                            if (itemName != "*")
-                                break;
+                    auto addItem = [&](Item* item) {
+                        if (pfItem->playCount) {
+                            item->playCount = pfItem->playCount;
+                            item->lastPlayed = pfItem->lastPlayed;
                         }
+                        if (basename == "favorites")
+                            item->isFavorite = true;
+                        info->playlists[basename]->push_back(item);
+                    };
+                    if (itemName == "*") {
+                        // every game of that collection, in list order
+                        for (Item* item : info->items) {
+                            if (item->collectionInfo->name == collectionName) addItem(item);
+                        }
+                    }
+                    else if (Item* item = findItem(collectionName, itemName)) {
+                        addItem(item);
                     }
                 }
                 if (info->playlists[basename]->size()) {

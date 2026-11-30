@@ -4365,8 +4365,14 @@ CollectionInfo* RetroFE::getCollection(const std::string& collectionName) {
 			LOG_INFO("RetroFE", "Loading subcollection into menu: " + basename);
 
 			amLap(amSort);   // (directory walk between subs counted with sort)
+			const double amBuildBefore = amBuild;
 			CollectionInfo* subcollection = cib.buildCollection(basename, collectionName);
 			amLap(amBuild); ++amSubs;
+			if (g_perfLogSec > 0 && amBuild - amBuildBefore >= 100.0) {
+				char b[512]; snprintf(b, sizeof(b), "collection %s: sub-list %s took %.1f ms (%d games, from %s)", collectionName.c_str(), basename.c_str(),
+					amBuild - amBuildBefore, (int)subcollection->items.size(), subcollection->listpath.c_str());
+				LOG_INFO("Perf", b);
+			}
 			collection->addSubcollection(subcollection);
 			subcollection->subsSplit = subsSplit;
 			cib.injectMetadata(subcollection);
@@ -4426,8 +4432,14 @@ CollectionInfo* RetroFE::getCollection(const std::string& collectionName) {
 	}
 
 	// adds items to "all" list except those found in "exclude_all.txt"
+	const Uint64 amP0 = SDL_GetPerformanceCounter();
 	cib.addPlaylists(collection);
 	collection->sortPlaylists();
+	if (g_perfLogSec > 0) {
+		char b[256]; snprintf(b, sizeof(b), "collection %s: playlists %.1f ms (%d lists)", collectionName.c_str(),
+			(SDL_GetPerformanceCounter() - amP0) / amF, (int)collection->playlists.size());
+		LOG_INFO("Perf", b);
+	}
 
 	// Add extra info, if available.
 	// ArcadeMaster: the info folder is listed ONCE and only files that exist are read. Before, every game tried to
