@@ -54,7 +54,7 @@ void MenuParser::buildMenuFromCollectionLaunchers(CollectionInfo* collection, st
 
         menuItems.push_back(item);
     }
-    std::sort(menuItems.begin(), menuItems.end(), [](Item const* a, Item const* b) { return Utils::toLower(a->fullTitle) <= Utils::toLower(b->fullTitle); });
+    std::sort(menuItems.begin(), menuItems.end(), [](Item const* a, Item const* b) { return Utils::lessNoCase(a->fullTitle, b->fullTitle); });   // strict order: '<=' broke std::sort
     collection->items.insert(collection->items.begin(), menuItems.begin(), menuItems.end());
 }
 
@@ -108,7 +108,7 @@ bool MenuParser::buildTextMenu(CollectionInfo* collection, bool sort)
             }
         }
 
-        std::sort(menuItems.begin(), menuItems.end(), [](Item const* a, Item const* b) { return Utils::toLower(a->fullTitle) <= Utils::toLower(b->fullTitle); });
+        std::sort(menuItems.begin(), menuItems.end(), [](Item const* a, Item const* b) { return Utils::lessNoCase(a->fullTitle, b->fullTitle); });   // strict order: '<=' broke std::sort
     }
     else {
         std::ifstream includeStream(menuFile.c_str());
