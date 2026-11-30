@@ -767,7 +767,14 @@ bool MetadataDatabase::needsRefresh() {
         fs::path metaDbPath = Utils::combinePath(Configuration::absolutePath, "meta.db");
         fs::path exePath;
 #ifdef WIN32
-        exePath = Utils::combinePath(Configuration::absolutePath, "retrofe", "RetroFE.exe");
+        // ArcadeMaster: the RUNNING program. A fixed <root>etrofe\RetroFE.exe does not exist in our installs
+        // (coreetrofe.exe), read as the oldest possible date, and every start re-imported all hyperlists into
+        // meta.db (the pedestal: 82 lists, start-up ~445 s instead of ~20 s on a busy disk).
+        {
+            wchar_t buf[MAX_PATH * 4] = {};
+            DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(sizeof(buf) / sizeof(buf[0])));
+            exePath = (n > 0) ? fs::path(buf) : fs::path(Utils::combinePath(Configuration::absolutePath, "retrofe", "RetroFE.exe"));
+        }
 #else
         exePath = Utils::combinePath(Configuration::absolutePath, "RetroFE");
         if (!fs::exists(exePath)) {
@@ -778,7 +785,10 @@ bool MetadataDatabase::needsRefresh() {
         auto exeTime = fs::exists(exePath) ? fs::last_write_time(exePath) : fs::file_time_type::min();
         auto metadirTime = timeDir(Utils::combinePath(Configuration::absolutePath, "meta"));
 
-        result = (count == 0 || metaDbTime < metadirTime || exeTime < metadirTime);
+        // ArcadeMaster: refresh when the meta files changed after meta.db was written, or once after a new program
+        // (meta.db older than the exe). The old "exe older than the meta folder" re-imported on every start whenever
+        // a tool updated a hyperlist after the program was installed - which our cabinets do every day.
+        result = (count == 0 || metaDbTime < metadirTime || metaDbTime < exeTime);
     }
 
     sqlite3_finalize(stmt);
