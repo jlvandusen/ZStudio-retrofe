@@ -55,7 +55,7 @@ private:
     bool syncAllHyperlistRemotes_();
 
     // Import all local *.xml (no network).
-    bool importAllHyperlists_();
+    bool importAllHyperlists_(bool force);   // ArcadeMaster: force = every file; else only files whose stamp changed
 
     Configuration& config_;
     DB& db_;

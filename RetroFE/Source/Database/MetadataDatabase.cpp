@@ -601,9 +601,15 @@ bool MetadataDatabase::initialize() {
     if (globalHiscoresEnabled) {
         anyRemoteChanged = syncAllHyperlistRemotes_();
     }
-    // Import when DB is stale OR any XML changed on disk
-    if (needsRefresh() || anyRemoteChanged) {
-        importAllHyperlists_();
+    // ArcadeMaster: import per file. Each hyperlist is stamped (size + write time + import version) in meta.db
+    // and only a file whose stamp changed is read again. Before this, a new retrofe.exe (or any change in meta\)
+    // re-imported every list: ~9 s of start-up on the pedestal after each update. metaLock still skips local
+    // changes; an empty Meta table or a remote merge still imports everything.
+    {
+        bool metaLock = false;
+        config_.getProperty(OPTION_METALOCK, metaLock);
+        if (anyRemoteChanged) importAllHyperlists_(true);
+        else if (!metaLock) importAllHyperlists_(needsRefresh());
     }
     return true;
 }
@@ -749,48 +755,12 @@ void MetadataDatabase::injectMetadata(CollectionInfo* collection) {
 }
 
 bool MetadataDatabase::needsRefresh() {
-    bool metaLock = false;
-    config_.getProperty(OPTION_METALOCK, metaLock);
-    if (metaLock) return false;
-
-    sqlite3* handle = db_.handle;
+    // ArcadeMaster: true = import every hyperlist (Meta empty or missing). Changed files are found per file by
+    // importAllHyperlists_ from their stamps, so a new exe no longer forces a full import.
     sqlite3_stmt* stmt = nullptr;
-
-    if (sqlite3_prepare_v2(handle, "SELECT COUNT(*) FROM Meta;", -1, &stmt, nullptr) != SQLITE_OK) {
-        return true; // table missing
-    }
-
+    if (sqlite3_prepare_v2(db_.handle, "SELECT COUNT(*) FROM Meta;", -1, &stmt, nullptr) != SQLITE_OK) return true;
     bool result = true;
-    if (sqlite3_step(stmt) == SQLITE_ROW) {
-        int count = sqlite3_column_int(stmt, 0);
-
-        fs::path metaDbPath = Utils::combinePath(Configuration::absolutePath, "meta.db");
-        fs::path exePath;
-#ifdef WIN32
-        // ArcadeMaster: the RUNNING program. A fixed <root>etrofe\RetroFE.exe does not exist in our installs
-        // (coreetrofe.exe), read as the oldest possible date, and every start re-imported all hyperlists into
-        // meta.db (the pedestal: 82 lists, start-up ~445 s instead of ~20 s on a busy disk).
-        {
-            wchar_t buf[MAX_PATH * 4] = {};
-            DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(sizeof(buf) / sizeof(buf[0])));
-            exePath = (n > 0) ? fs::path(buf) : fs::path(Utils::combinePath(Configuration::absolutePath, "retrofe", "RetroFE.exe"));
-        }
-#else
-        exePath = Utils::combinePath(Configuration::absolutePath, "RetroFE");
-        if (!fs::exists(exePath)) {
-            exePath = Utils::combinePath(Configuration::absolutePath, "retrofe");
-        }
-#endif
-        auto metaDbTime = fs::exists(metaDbPath) ? fs::last_write_time(metaDbPath) : fs::file_time_type::min();
-        auto exeTime = fs::exists(exePath) ? fs::last_write_time(exePath) : fs::file_time_type::min();
-        auto metadirTime = timeDir(Utils::combinePath(Configuration::absolutePath, "meta"));
-
-        // ArcadeMaster: refresh when the meta files changed after meta.db was written, or once after a new program
-        // (meta.db older than the exe). The old "exe older than the meta folder" re-imported on every start whenever
-        // a tool updated a hyperlist after the program was installed - which our cabinets do every day.
-        result = (count == 0 || metaDbTime < metadirTime || metaDbTime < exeTime);
-    }
-
+    if (sqlite3_step(stmt) == SQLITE_ROW) result = sqlite3_column_int(stmt, 0) == 0;
     sqlite3_finalize(stmt);
     return result;
 }
@@ -900,7 +870,7 @@ fs::file_time_type MetadataDatabase::timeDir(const std::string& path) {
     return lastTime;
 }
 
-bool MetadataDatabase::importAllHyperlists_() {
+bool MetadataDatabase::importAllHyperlists_(bool force) {
     const std::string hyperListPath = Utils::combinePath(Configuration::absolutePath, "meta", "hyperlist");
 
     if (!fs::exists(hyperListPath) || !fs::is_directory(hyperListPath)) {
@@ -908,21 +878,62 @@ bool MetadataDatabase::importAllHyperlists_() {
         return true; // not fatal
     }
 
-    size_t imported = 0;
+    // ArcadeMaster: bump when importHyperlist starts reading something new, so every list is read once again.
+    static const int kImportVersion = 1;
+    sqlite3* handle = db_.handle;
+    sqlite3_exec(handle, "CREATE TABLE IF NOT EXISTS HyperlistStamp(file TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, version INTEGER);",
+        nullptr, nullptr, nullptr);
+
+    struct Stamp { long long size; long long mtime; int version; };
+    std::unordered_map<std::string, Stamp> stamps;
+    if (!force) {
+        sqlite3_stmt* q = nullptr;
+        if (sqlite3_prepare_v2(handle, "SELECT file, size, mtime, version FROM HyperlistStamp;", -1, &q, nullptr) == SQLITE_OK) {
+            while (sqlite3_step(q) == SQLITE_ROW) {
+                const char* f = reinterpret_cast<const char*>(sqlite3_column_text(q, 0));
+                if (f) stamps[f] = { sqlite3_column_int64(q, 1), sqlite3_column_int64(q, 2), sqlite3_column_int(q, 3) };
+            }
+        }
+        sqlite3_finalize(q);
+    }
+
+    size_t imported = 0, unchanged = 0, failed = 0;
     for (const auto& entry : fs::directory_iterator(hyperListPath)) {
         if (!fs::is_regular_file(entry) || entry.path().extension() != ".xml") continue;
 
         const std::string importFile = entry.path().string();
+        const std::string fileKey = Utils::toLower(entry.path().filename().string());
         const std::string basename = entry.path().stem().string();
         const std::string collection = basename.substr(0, basename.find_first_of('.'));
+
+        std::error_code ec;
+        const long long size = static_cast<long long>(entry.file_size(ec));
+        const long long mtime = static_cast<long long>(entry.last_write_time(ec).time_since_epoch().count());
+        auto it = stamps.find(fileKey);
+        if (!force && it != stamps.end() && it->second.size == size && it->second.mtime == mtime && it->second.version == kImportVersion) {
+            ++unchanged;
+            continue;
+        }
 
         LOG_INFO("Metadata", "Importing hyperlist: " + importFile);
         if (importHyperlist(importFile, collection)) {
             ++imported;
+            sqlite3_stmt* up = nullptr;
+            if (sqlite3_prepare_v2(handle, "INSERT OR REPLACE INTO HyperlistStamp(file, size, mtime, version) VALUES (?,?,?,?);", -1, &up, nullptr) == SQLITE_OK) {
+                sqlite3_bind_text(up, 1, fileKey.c_str(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_int64(up, 2, size);
+                sqlite3_bind_int64(up, 3, mtime);
+                sqlite3_bind_int(up, 4, kImportVersion);
+                sqlite3_step(up);
+            }
+            sqlite3_finalize(up);
+        } else {
+            ++failed;
         }
     }
 
-    LOG_INFO("Metadata", "HyperList import complete (" + std::to_string(imported) + " file(s)).");
+    LOG_INFO("Metadata", "HyperList import: " + std::to_string(imported) + " read, " + std::to_string(unchanged) +
+        " unchanged, " + std::to_string(failed) + " failed" + (force ? " (full import)" : ""));
     return true;
 }
 
