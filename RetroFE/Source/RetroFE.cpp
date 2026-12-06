@@ -2384,7 +2384,7 @@ bool RetroFE::run() {
 			case RETROFE_NEXT_PAGE_MENU_ENTER:
 			if (currentPage_ && pageIdle())
 			{
-				Haptics::instance().requestThunk();   // ArcadeMaster: "gear change" when a collection opens
+				if (!attract_.isActive()) Haptics::instance().requestThunk();   // ArcadeMaster: "gear change" when a collection opens; not for attract mode's own moves
 				inputClear = false;
 				config_.getProperty(OPTION_COLLECTIONINPUTCLEAR, inputClear);
 				if (inputClear)
@@ -4143,12 +4143,21 @@ RetroFE::RETROFE_STATE RetroFE::processUserInput(Page* page) {
 				return RETROFE_PLAYLIST_PREV_CYCLE;
 			}
 
-			if (input_.newKeyPressed(UserInput::KeyCodeNextPlaylist) || (input_.newKeyPressed(UserInput::KeyCodePlaylistDown) && page->isHorizontalScroll()) || (input_.newKeyPressed(UserInput::KeyCodePlaylistRight) && !page->isHorizontalScroll())) {
+			// ArcadeMaster: where the games scroll sideways, Left / Right are the games and Up / Down the filters (James,
+			// 2026-12-06). nextPlaylist / prevPlaylist are bound to Left / Right for the up-and-down lists, so a sideways
+			// list ignores them while Left / Right is held, and takes Up / Down for the filters instead.
+			const bool amSide = page->isHorizontalScroll() && page->getMenuDepth() > 1;
+			const bool amLR = input_.keystate(UserInput::KeyCodeLeft) || input_.keystate(UserInput::KeyCodeRight);
+			const bool amNextPl = amSide ? (input_.newKeyPressed(UserInput::KeyCodeDown) || (input_.newKeyPressed(UserInput::KeyCodeNextPlaylist) && !amLR))
+			                             : input_.newKeyPressed(UserInput::KeyCodeNextPlaylist);
+			const bool amPrevPl = amSide ? (input_.newKeyPressed(UserInput::KeyCodeUp) || (input_.newKeyPressed(UserInput::KeyCodePrevPlaylist) && !amLR))
+			                             : input_.newKeyPressed(UserInput::KeyCodePrevPlaylist);
+			if (amNextPl || (input_.newKeyPressed(UserInput::KeyCodePlaylistDown) && page->isHorizontalScroll()) || (input_.newKeyPressed(UserInput::KeyCodePlaylistRight) && !page->isHorizontalScroll())) {
 				attract_.reset();
 				return RETROFE_PLAYLIST_NEXT;
 			}
 
-			if (input_.newKeyPressed(UserInput::KeyCodePrevPlaylist) || (input_.newKeyPressed(UserInput::KeyCodePlaylistUp) && page->isHorizontalScroll()) || (input_.newKeyPressed(UserInput::KeyCodePlaylistLeft) && !page->isHorizontalScroll())) {
+			if (amPrevPl || (input_.newKeyPressed(UserInput::KeyCodePlaylistUp) && page->isHorizontalScroll()) || (input_.newKeyPressed(UserInput::KeyCodePlaylistLeft) && !page->isHorizontalScroll())) {
 				attract_.reset();
 				return RETROFE_PLAYLIST_PREV;
 			}
