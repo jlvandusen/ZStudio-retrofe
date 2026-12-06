@@ -3842,7 +3842,7 @@ RetroFE::RETROFE_STATE RetroFE::processUserInput(Page* page) {
 	// through the games and Up / Down change the filter, whatever way the theme draws the list. The main menu is as drawn.
 	bool amGamesLR = false;
 	config_.getProperty("amGamesLeftRight", amGamesLR);
-	if (page->isHorizontalScroll() || (amGamesLR && page->getMenuDepth() > 1)) {
+	if (page->isHorizontalScroll() || (amGamesLR && (!pages_.empty() || page->getMenuDepth() > 1))) {   // a game list: a page under it (its own layout) or deeper in this one
 		// --- Horizontal Theme Mappings ---
 		if (amDown && !amCross) {}
 		else if (amUp && !amCross) {}
@@ -4152,7 +4152,7 @@ RetroFE::RETROFE_STATE RetroFE::processUserInput(Page* page) {
 			// list ignores them while Left / Right is held, and takes Up / Down for the filters instead.
 			bool amGamesLR2 = false;
 			config_.getProperty("amGamesLeftRight", amGamesLR2);
-			const bool amSide = (page->isHorizontalScroll() || amGamesLR2) && page->getMenuDepth() > 1;
+			const bool amSide = (page->isHorizontalScroll() || amGamesLR2) && (!pages_.empty() || page->getMenuDepth() > 1);
 			const bool amLR = input_.keystate(UserInput::KeyCodeLeft) || input_.keystate(UserInput::KeyCodeRight);
 			const bool amNextPl = amSide ? (input_.newKeyPressed(UserInput::KeyCodeDown) || (input_.newKeyPressed(UserInput::KeyCodeNextPlaylist) && !amLR))
 			                             : input_.newKeyPressed(UserInput::KeyCodeNextPlaylist);
