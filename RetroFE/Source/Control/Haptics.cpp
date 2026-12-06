@@ -83,8 +83,11 @@ bool Haptics::open() {
     if (caps_ & SDL_HAPTIC_SINE) { effTickFwd_ = effTickBack_ = makeSine(tick_, tickLen, tickLen, 0); }
     if (caps_ & SDL_HAPTIC_CONSTANT) {
         if (effTickFwd_ < 0) { effTickFwd_ = makeConstant(1, tick_, tickLen); effTickBack_ = makeConstant(-1, tick_, tickLen); }
-        effThunk_ = makeConstant(1, thunkPct_, 90);
     }
+    // ArcadeMaster: the "gear change" thunk on entering a list is one short sine burst too, never a one-way push. The
+    // constant push stepped the rim round each time attract mode opened a list (every 2 minutes); once the wheel was
+    // past the dead zone the steering scrolled the menu non-stop until somebody centred it (RACE1 / RACE2, 2026-12-06).
+    if (caps_ & SDL_HAPTIC_SINE) effThunk_ = makeSine(thunkPct_, 45, 90, 30);
 
     if (caps_ & SDL_HAPTIC_SINE) {
         effSelect_ = makeSine(selectPct_, 40, 160, 60);
