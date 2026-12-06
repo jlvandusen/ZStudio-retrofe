@@ -3838,7 +3838,11 @@ RetroFE::RETROFE_STATE RetroFE::processUserInput(Page* page) {
 	// CoinOPS) gets nothing from that, and the press never reached nextPlaylist / prevPlaylist bound to the same keys:
 	// Left / Right could not change the filters or reach Settings. Without a playlist menu the cross axis is left alone.
 	const bool amCross = page->hasPlaylistMenu();
-	if (page->isHorizontalScroll()) {
+	// ArcadeMaster: amGamesLeftRight = yes (racing cabinets, James 2026-12-06): in the game lists Left / Right go
+	// through the games and Up / Down change the filter, whatever way the theme draws the list. The main menu is as drawn.
+	bool amGamesLR = false;
+	config_.getProperty("amGamesLeftRight", amGamesLR);
+	if (page->isHorizontalScroll() || (amGamesLR && page->getMenuDepth() > 1)) {
 		// --- Horizontal Theme Mappings ---
 		if (amDown && !amCross) {}
 		else if (amUp && !amCross) {}
@@ -4146,7 +4150,9 @@ RetroFE::RETROFE_STATE RetroFE::processUserInput(Page* page) {
 			// ArcadeMaster: where the games scroll sideways, Left / Right are the games and Up / Down the filters (James,
 			// 2026-12-06). nextPlaylist / prevPlaylist are bound to Left / Right for the up-and-down lists, so a sideways
 			// list ignores them while Left / Right is held, and takes Up / Down for the filters instead.
-			const bool amSide = page->isHorizontalScroll() && page->getMenuDepth() > 1;
+			bool amGamesLR2 = false;
+			config_.getProperty("amGamesLeftRight", amGamesLR2);
+			const bool amSide = (page->isHorizontalScroll() || amGamesLR2) && page->getMenuDepth() > 1;
 			const bool amLR = input_.keystate(UserInput::KeyCodeLeft) || input_.keystate(UserInput::KeyCodeRight);
 			const bool amNextPl = amSide ? (input_.newKeyPressed(UserInput::KeyCodeDown) || (input_.newKeyPressed(UserInput::KeyCodeNextPlaylist) && !amLR))
 			                             : input_.newKeyPressed(UserInput::KeyCodeNextPlaylist);
