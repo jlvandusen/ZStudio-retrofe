@@ -109,7 +109,8 @@ std::vector<PayloadSync::Entry> PayloadSync::ParseFile(const std::string& payloa
     std::ifstream in(payloadPath, std::ios::binary);
     std::vector<Entry> out;
     if (!in) {
-        LOG_ERROR("Payload", "File not found: " + payloadPath);
+        static bool reported = false; // the sync runs every few minutes: say it once, not each time
+        if (!reported) { LOG_INFO("Payload", "No payload file, nothing to sync: " + payloadPath); reported = true; }
         return out;
     }
 

@@ -80,7 +80,7 @@ bool MenuParser::buildTextMenu(CollectionInfo* collection, bool sort)
         std::string path = Utils::combinePath(Configuration::absolutePath, "collections", collection->name, "menu");
 
         if (!fs::exists(path) || !fs::is_directory(path)) {
-            LOG_WARNING("Menu", "Menu directory does not exist: \"" + path + "\"");
+            LOG_DEBUG("Menu", "Menu directory does not exist: \"" + path + "\""); // normal for a game list: it has no sub-menu
             return false;
         }
 

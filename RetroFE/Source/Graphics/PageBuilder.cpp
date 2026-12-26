@@ -189,7 +189,8 @@ Page* PageBuilder::buildPage(const std::string& collectionName, bool /* defaultT
 						LOG_INFO("Layout", "Attempting to initialize default layout: " + layoutFile);
 					}
 					else {
-						LOG_WARNING("Layout", "Layout not found: " + layoutFile);
+						if (currentLayoutName.rfind("layout - ", 0) == 0) LOG_DEBUG("Layout", "Layout not found: " + layoutFile); // the numbered layouts are optional (one per screen)
+						else LOG_WARNING("Layout", "Layout not found: " + layoutFile);
 						continue; // Skip to next layout
 					}
 				}
@@ -199,12 +200,14 @@ Page* PageBuilder::buildPage(const std::string& collectionName, bool /* defaultT
 					splashInitialized = true;
 				}
 				else {
-					LOG_WARNING("Layout", "Layout file does not exist: " + layoutFile);
+					if (currentLayoutName.rfind("layout - ", 0) == 0) LOG_DEBUG("Layout", "Layout file does not exist: " + layoutFile); // optional numbered layout
+					else LOG_WARNING("Layout", "Layout file does not exist: " + layoutFile);
 					continue; // Skip to next layout
 				}
 			}
 			else {
-				LOG_WARNING("Layout", "Layout file does not exist: " + layoutFile);
+				if (currentLayoutName.rfind("layout - ", 0) == 0) LOG_DEBUG("Layout", "Layout file does not exist: " + layoutFile); // optional numbered layout
+				else LOG_WARNING("Layout", "Layout file does not exist: " + layoutFile);
 				continue; // Skip to next layout
 			}
 		}
