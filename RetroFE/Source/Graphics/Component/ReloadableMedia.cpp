@@ -450,10 +450,17 @@ void ReloadableMedia::realizePendingMedia(bool allowChildPump, float dt, bool al
         newItemSelected = false;
         newScrollItemSelected = false;
 
+        // ArcadeMaster: with perfLog on, where a media swap's time goes (the 30-50 ms hitch when a list settles)
+        const bool amPerf = Page::perfFrame;
+        const Uint64 amF = SDL_GetPerformanceFrequency();
+        Uint64 amT[6] = {};
+        if (amPerf) amT[0] = SDL_GetPerformanceCounter();
         Component* foundComponent = reloadTexture();
+        if (amPerf) amT[1] = SDL_GetPerformanceCounter();
         if (foundComponent) {
             foundComponent->playlistName = page.getPlaylistName();
             foundComponent->allocateGraphicsMemory();
+            if (amPerf) amT[2] = SDL_GetPerformanceCounter();
 
             if (allowChildPump) {
                 foundComponent->pumpGraphicsPreparation();
@@ -465,15 +472,27 @@ void ReloadableMedia::realizePendingMedia(bool allowChildPump, float dt, bool al
             if (allowChildUpdate) {
                 foundComponent->update(dt);
             }
+            if (amPerf) amT[3] = SDL_GetPerformanceCounter();
 
             if (foundComponent != loadedComponent_) {
                 delete loadedComponent_;
                 loadedComponent_ = foundComponent;
             }
+            if (amPerf) amT[4] = SDL_GetPerformanceCounter();
         }
         else {
             delete loadedComponent_;
             loadedComponent_ = nullptr;
+            if (amPerf) amT[2] = amT[3] = amT[4] = SDL_GetPerformanceCounter();
+        }
+        if (amPerf) {
+            auto ms = [&](int a, int b) { return (double)(amT[b] - amT[a]) * 1000.0 / (double)amF; };
+            if (ms(0, 4) > 8.0) {
+                char buf[200];
+                snprintf(buf, sizeof(buf), "media swap %.1f ms: find+create %.1f, allocate %.1f, first update %.1f, delete old %.1f",
+                    ms(0, 4), ms(0, 1), ms(1, 2), ms(2, 3), ms(3, 4));
+                LOG_INFO("Perf", std::string(buf) + " | " + type_ + " " + (loadedComponent_ ? std::string(loadedComponent_->filePath()) : std::string("-")));
+            }
         }
     }
 }

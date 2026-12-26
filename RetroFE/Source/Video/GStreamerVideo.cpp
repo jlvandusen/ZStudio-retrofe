@@ -445,15 +445,20 @@ bool GStreamerVideo::stop() {
             gst_bus_set_flushing(bus, TRUE);
             gst_object_unref(bus);
         }
-        gst_element_set_state(pipeline, GST_STATE_NULL);
     }
 
     if (busWatchId != 0) {
         GlibLoop::instance().removeSource(busWatchId);
     }
 
-    if (videoSink) detachAndDrainSink(videoSink, &padProbeId_);
-    if (audioSink) detachAndDrainSink(audioSink, nullptr);
+    // the frame probe goes now, while this object is alive; its samples are drained with the pipeline below
+    if (videoSink && padProbeId_ != 0) {
+        if (GstPad* pad = gst_element_get_static_pad(videoSink, "sink")) {
+            gst_pad_remove_probe(pad, padProbeId_);
+            gst_object_unref(pad);
+        }
+        padProbeId_ = 0;
+    }
 
     if (videoSourceId_ != 0) {
         AudioBus::instance().setGain(audioHandle_, 0.0f);
@@ -462,8 +467,24 @@ bool GStreamerVideo::stop() {
         audioHandle_.reset();
     }
 
+    // ArcadeMaster: taking a playing pipeline to NULL waits for its decoder threads, 25-50 ms. A theme's preview video
+    // (not pooled) did that on the drawing thread every time the list settled on another game: a dropped frame on each
+    // move (perfLog "media swap ... delete old 30 ms"). The pipeline is finished on a worker, like unload() does. Every
+    // callback already goes through cbCtx_, whose epoch was bumped above, and element-setup was disconnected, so nothing
+    // reaches this object from there. If the pool is stopped (shutdown) it is done here as before.
     if (pipeline) {
-        gst_object_unref(pipeline);
+        auto finish = [pipeline, videoSink, audioSink]() {
+            gst_element_set_state(pipeline, GST_STATE_NULL);
+            if (videoSink) detachAndDrainSink(videoSink, nullptr);
+            if (audioSink) detachAndDrainSink(audioSink, nullptr);
+            gst_object_unref(pipeline);
+        };
+        try {
+            ThreadPool::getInstance().enqueue(finish);
+        }
+        catch (...) {
+            finish();
+        }
     }
 
     destroyTextures();
